@@ -454,6 +454,11 @@ until silicon v3; then test again.
 - **`vid_hline_time` is the whole line**, in lane byte clocks: IDF's LL sums the four parts given
   to it, so rounding each part separately can make the link's line longer or shorter than the
   pixels'. Round the total and give the difference to the front porch.
+- **Even rounding the total can accumulate drift.** On the CrowPanel at 48 MHz, 1000 Mbps and
+  1414 pixels per line, `INT_ST1` repeatedly flagged DPI payload buffer underflow. At the same
+  rate with 1440 pixels per line, or at 960 Mbps with 1414 pixels per line, the line was a whole
+  number of lane-byte clocks and the flag did not recur in the short samples. See
+  `devplan/crowpanel.md`; this does not establish the cause of the panel's shimmer.
 - **INT_ST0 and INT_ST1 of the DSI host clear when read.** Read them in one place (the scan reads
   them once a frame) and hand the result on; a dump that reads them steals the flags.
 - **The DSI host's and bridge's registers fault with their clocks off**, like the DW-GDMA's.

@@ -125,6 +125,18 @@ struct BoardDisplay {
                 uint16_t           ioLdoMv = 0;                       ///< Fixed panel IO voltage.
 };
 
+/** @brief Capacitive touch controller. */
+struct BoardTouch {
+                BoardI2c i2c = BoardI2c::Main; ///< Controller bus.
+                uint8_t address = 0;           ///< GT911 7-bit address; 0 means no touch controller.
+                GpioLine reset = {};           ///< Controller reset.
+                GpioLine interrupt = {};       ///< Controller interrupt.
+                int8_t ioLdo = NoLdo;          ///< Shared fixed IO supply.
+                uint16_t ioLdoMv = 0;          ///< IO supply voltage in mV.
+                uint16_t width = 0;            ///< Native coordinate width.
+                uint16_t height = 0;           ///< Native coordinate height.
+};
+
 /** @brief USB host port (USB 2.0 HS OTG, possibly behind a hub). */
 struct BoardUsbHost {
                 uint8_t  portCount = 0;  ///< User-facing ports; 0 = no USB host.
@@ -243,6 +255,7 @@ struct Board {
                 GpioLine      userButton = {};       ///< User button (asserted = pressed).
                 BoardSdCard   sdCard = {};           ///< microSD.
                 BoardDisplay  display = {};          ///< Display output.
+                BoardTouch    touch = {};            ///< Built-in touch controller.
                 BoardUsbHost  usbHost = {};          ///< USB host.
                 BoardEthernet ethernet = {};         ///< Ethernet.
                 BoardAudio    audio = {};            ///< Audio.
@@ -314,6 +327,8 @@ namespace Detail {
                         b.sdCard.cardDetect.gpio,
                         b.sdCard.powerOn.gpio,
                         b.display.reset.gpio,
+                        b.touch.reset.gpio,
+                        b.touch.interrupt.gpio,
                         b.usbHost.hubReset.gpio,
                         b.usbHost.vbusOn.gpio,
                         b.ethernet.phyReset.gpio,

@@ -55,10 +55,13 @@ namespace {
         // given up for the one before.
         constexpr uint32_t FallbackStalls = 3;
         constexpr int64_t  FallbackProbationUs = 1'000'000;
-        // The 2D-DMA's write regulator (devplan/display.md §5c, measured): 6 since
-        // 2026-10-05, a full-screen fill 16 ms (5 gave 8 ms, and underran the scan
-        // when a shell started meanwhile).
+        // The 80 MHz CrowPanel needs tighter limits than the 200 MHz Olimex
+        // (devplan/crowpanel.md, devplan/display.md §5c).
+#if CONFIG_BMDS_BOARD_CROWPANEL_P4_101_V12
+        constexpr uint32_t Dma2dWriteLevel = 7;
+#else
         constexpr uint32_t Dma2dWriteLevel = 6;
+#endif
         // The bridge's FIFO (1024 64-bit words) at least this full before a restarted stream's
         // DPI output goes on (startStream()): with 512, one restart in 20 still underran.
         constexpr uint32_t StartFifoWords = 768;

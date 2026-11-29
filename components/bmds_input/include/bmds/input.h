@@ -47,6 +47,11 @@ namespace Input {
         /** @brief Delivers a pointer event to the sink. */
         void pointer(const PointerEvent &event);
 
+        /** @brief Delivers a local touch pointer event, keeping its buttons separate from the mouse.
+         * @blocking Waits for the input sink's lock.
+         */
+        void touchPointer(const PointerEvent &event);
+
         /** @brief Delivers a pad event to the sink. */
         void pad(const PadEvent &event);
 

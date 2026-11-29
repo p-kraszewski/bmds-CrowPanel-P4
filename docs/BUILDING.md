@@ -44,9 +44,9 @@ idf.py -B build-crowpanel -D SDKCONFIG=build-crowpanel/sdkconfig \
 ```
 
 Connect the CH340 UART0 programming port at 115200 baud. Its device name depends on the host;
-the panel's USB 2.0 connector is not the UART console. The built-in screen has an experimental
-scanout path; its picture looks OK on the connected board, but touch is not implemented. An unattached
-SD slot is retried without a card-detect switch, but removal or
+the panel's USB 2.0 connector is not the UART console. The built-in screen and GT911 touch have
+experimental drivers; the picture looks OK on the connected board, but touch gestures still need
+hardware validation. An unattached SD slot is retried without a card-detect switch, but removal or
 replacement is not detected; do not remove a mounted card. This is not yet a complete or fully
 hardware-validated port; see
 [`devplan/crowpanel.md`](../devplan/crowpanel.md). Do not use an Olimex recovery image with it.

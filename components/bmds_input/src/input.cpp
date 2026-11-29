@@ -13,6 +13,7 @@
 #include <bmds/mutex.h>
 #include <bmds/staticobject.h>
 #include <bmds/stats.h>
+#include <bmds/pointerbuttons.h>
 
 BMDS_NAMESPACE_BEGIN
 
@@ -21,6 +22,7 @@ namespace {
         // Held while an event is delivered, so setSink() waits for it.
         constinit StaticObject<Mutex> lock;
         constinit Input::Sink         current;
+        constinit PointerButtons      pointerButtons;
 
         // The counters (devplan/sysmon.md §6): names are an interface once shipped.
         constinit std::atomic<uint32_t> keys{0};
@@ -90,8 +92,20 @@ void Input::key(const KeyEvent &event) {
 void Input::pointer(const PointerEvent &event) {
         pointers.fetch_add(1, std::memory_order_relaxed);
         Mutex::Locker locker(*lock, WaitForever);
+        const PointerEvent combined = pointerButtons.mouse(event);
         if (current.pointer != nullptr)
-                current.pointer(current.arg, event);
+                current.pointer(current.arg, combined);
+        else
+                dropped.fetch_add(1, std::memory_order_relaxed);
+        return;
+}
+
+void Input::touchPointer(const PointerEvent &event) {
+        pointers.fetch_add(1, std::memory_order_relaxed);
+        Mutex::Locker locker(*lock, WaitForever);
+        const PointerEvent combined = pointerButtons.touch(event);
+        if (current.pointer != nullptr)
+                current.pointer(current.arg, combined);
         else
                 dropped.fetch_add(1, std::memory_order_relaxed);
         return;

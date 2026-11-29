@@ -40,6 +40,7 @@
 #include <bmds/sysconf.h>
 #include <bmds/sysmon.h>
 #include <bmds/tmpfs.h>
+#include <bmds/touch.h>
 #include <bmds/update.h>
 #include <bmds/usbdevice.h>
 #include <bmds/usbhost.h>
@@ -125,6 +126,7 @@ namespace {
                 {"synths", bmds::SynthServices::init}, // the built-in synths' ports, fm and wavetable (synth/system)
                 {"speech", bmds::Voices::init},        // the voices speakers share
                 {"input", bmds::Input::init},
+                {"touch", bmds::Touch::init},
                 {"pads", bmds::Pads::init},                // the gamepads' table; before USB attaches any
                 {"controls", bmds::ProgramControls::init}, // programs' actions, changed live
                 {"gui", startGui},                         // programs' windows (gui_open), while the window system runs

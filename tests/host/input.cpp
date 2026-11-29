@@ -15,10 +15,12 @@
 #include <vector>
 #include <bmds/chord.h>
 #include <bmds/controls.h>
+#include <bmds/gt911report.h>
 #include <bmds/keyboarddecoder.h>
 #include <bmds/mouselayout.h>
 #include <bmds/padlayout.h>
 #include <bmds/padmapping.h>
+#include <bmds/pointerbuttons.h>
 #include <bmds/terminalkeys.h>
 
 using bmds::KeyboardDecoder;
@@ -70,6 +72,64 @@ namespace {
         }
 
 } // namespace
+
+TEST_CASE("GT911: track one contact and release before accepting another") {
+        bmds::Gt911Report tracker;
+        bmds::PointerEvent event;
+        uint8_t points[16] = {3, 0x34, 0x02, 0x12, 0x01, 0, 0, 0,
+                              7, 0xff, 0x03, 0x57, 0x02, 0, 0, 0};
+        CHECK(tracker.decode(0, bmds::ByteSpan(points, sizeof(points)), 1024, 600, event) == bmds::Error::NotReady);
+        REQUIRE(tracker.decode(0x82, bmds::ByteSpan(points, sizeof(points)), 1024, 600, event).isOk());
+        CHECK(event.absolute);
+        CHECK(event.buttons == bmds::PointerEvent::Left);
+        CHECK(event.x == 564);
+        CHECK(event.y == 274);
+        points[0] = 7;
+        points[8] = 3;
+        REQUIRE(tracker.decode(0x82, bmds::ByteSpan(points, sizeof(points)), 1024, 600, event).isOk());
+        CHECK(event.x == 1023);
+        CHECK(event.y == 599);
+        REQUIRE(tracker.decode(0x81, bmds::ByteSpan(points, 8), 1024, 600, event).isOk());
+        CHECK(event.buttons == 0);
+        CHECK(event.x == 1023);
+        CHECK(tracker.decode(0x81, bmds::ByteSpan(points, 8), 1024, 600, event) == bmds::Error::NotReady);
+        CHECK(tracker.decode(0x80, {}, 1024, 600, event) == bmds::Error::NotReady);
+        REQUIRE(tracker.decode(0x81, bmds::ByteSpan(points, 8), 1024, 600, event).isOk());
+        REQUIRE(tracker.decode(0x80, {}, 1024, 600, event).isOk());
+        CHECK(event.buttons == 0);
+        CHECK(tracker.release(event) == bmds::Error::NotReady);
+}
+
+TEST_CASE("GT911: malformed reports do not mutate a held contact") {
+        bmds::Gt911Report tracker;
+        bmds::PointerEvent event;
+        const uint8_t point[8] = {1, 42, 0, 23, 0, 0, 0, 0};
+        REQUIRE(tracker.decode(0x81, bmds::ByteSpan(point), 1024, 600, event).isOk());
+        CHECK(tracker.decode(0x86, bmds::ByteSpan(point), 1024, 600, event) == bmds::Error::CorruptData);
+        CHECK(tracker.decode(0x82, bmds::ByteSpan(point), 1024, 600, event) == bmds::Error::CorruptData);
+        REQUIRE(tracker.release(event).isOk());
+        CHECK(event.buttons == 0);
+        CHECK(event.x == 42);
+        CHECK(event.y == 23);
+}
+
+TEST_CASE("Local touch and mouse buttons release independently") {
+        bmds::PointerButtons buttons;
+        bmds::PointerEvent event;
+        event.buttons = bmds::PointerEvent::Left;
+        CHECK(buttons.mouse(event).buttons == bmds::PointerEvent::Left);
+        CHECK(buttons.touch(event).buttons == bmds::PointerEvent::Left);
+        event.buttons = 0;
+        CHECK(buttons.mouse(event).buttons == bmds::PointerEvent::Left);
+        CHECK(buttons.touch(event).buttons == 0);
+        event.buttons = bmds::PointerEvent::Right;
+        CHECK(buttons.mouse(event).buttons == bmds::PointerEvent::Right);
+        event.buttons = bmds::PointerEvent::Left;
+        CHECK(buttons.touch(event).buttons == (bmds::PointerEvent::Left | bmds::PointerEvent::Right));
+        event.buttons = 0;
+        CHECK(buttons.touch(event).buttons == bmds::PointerEvent::Right);
+        CHECK(buttons.mouse(event).buttons == 0);
+}
 
 TEST_CASE("Keymap: US letters, digits, punctuation, Shift and Caps Lock") {
         CHECK(Keymap::us(HidKey::A, 0, 0) == 'a');

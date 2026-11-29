@@ -7,7 +7,7 @@ Phases are ordered so that each one makes the next faster to build. Each phase g
 Plan: [`crowpanel.md`](crowpanel.md). Board, UART and fixed-panel scanout are experimental; the port is incomplete.
 
 - [x] Experimental board definition and UART0 console, including recovery.
-- [ ] Built-in display and touch input. The fixed-panel scanout starts; visual validation and touch remain.
+- [ ] Built-in display and touch input. The picture looks OK; GT911 gestures still need hardware validation.
 - [ ] One-bit SD storage, USB and audio; evaluate the C6 network path.
 - [ ] Hardware validation and resource measurements.
 
