@@ -148,11 +148,12 @@ BMDS_ISR_ATTR void UartStash::dmaFromIsr(UartStash &s) {
         return;
 }
 
-UartConsole::UartConsole(unsigned port, WritableByteSpan txStorage, WritableByteSpan rxStorage)
-    : Console(ColorDepth::None), _port(port), _tx(txStorage), _rx(rxStorage) {
+UartConsole::UartConsole(unsigned port, WritableByteSpan txStorage, WritableByteSpan rxStorage, bool terminal)
+    : Console(terminal ? ColorDepth::TrueColor : ColorDepth::None), _port(port), _terminal(terminal), _tx(txStorage),
+      _rx(rxStorage) {
         std::snprintf(_name, sizeof(_name), "ttyS%u", port);
         // A serial line carries a device's bytes as they are; a program sets the modes it wants.
-        setMode(TermMode::binary());
+        setMode(terminal ? TermMode{} : TermMode::binary());
 }
 
 Error UartConsole::start(const IoUartSetup &line) {
@@ -170,6 +171,7 @@ Error UartConsole::start(const IoUartSetup &line) {
         PERIPH_RCC_ATOMIC() {
                 uart_ll_sclk_enable(hw);
         }
+        _clocked = true;
         uart_ll_set_mode(hw, UART_MODE_UART);
         uart_ll_set_tx_idle_num(hw, 0);
         bool rateOk = false;
@@ -178,13 +180,7 @@ Error UartConsole::start(const IoUartSetup &line) {
                 rateOk = uart_ll_set_baudrate(hw, line.baud, sourceHz);
         }
         if (!rateOk) {
-                PERIPH_RCC_ATOMIC() {
-                        uart_ll_sclk_disable(hw);
-                }
-                PERIPH_RCC_ATOMIC() {
-                        uart_ll_enable_bus_clock(uart_port_t(_port), false);
-                }
-                (void)esp_clk_tree_release_src(Source);
+                stop();
                 return Error::Invalid;
         }
         uart_ll_set_data_bit_num(hw, uart_word_length_t(line.dataBits - 5));
@@ -375,8 +371,8 @@ void UartConsole::stop() {
                 *_stash = UartStash();
                 _stash = nullptr;
         }
-        const bool was = _running.exchange(false, std::memory_order_acq_rel);
-        if (was) {
+        _running.store(false, std::memory_order_release);
+        if (_clocked) {
                 PERIPH_RCC_ATOMIC() {
                         uart_ll_sclk_disable(hw);
                 }
@@ -384,6 +380,7 @@ void UartConsole::stop() {
                         uart_ll_enable_bus_clock(uart_port_t(_port), false);
                 }
                 (void)esp_clk_tree_release_src(Source);
+                _clocked = false;
         }
         // A reader or a writer waiting: told the port went.
         _rxReady.release();

@@ -79,24 +79,33 @@ struct BoardUart {
 
 /** @brief microSD card on the SDMMC host. */
 struct BoardSdCard {
-                uint8_t  slot = 0;        ///< SDMMC host slot.
-                uint8_t  busWidth = 0;    ///< Data lines (1 or 4); 0 = no SD card.
-                GpioNum  clk = NoGpio;    ///< CLK GPIO.
-                GpioNum  cmd = NoGpio;    ///< CMD GPIO.
-                GpioNum  d0 = NoGpio;     ///< D0 GPIO.
-                GpioNum  d1 = NoGpio;     ///< D1 GPIO.
-                GpioNum  d2 = NoGpio;     ///< D2 GPIO.
-                GpioNum  d3 = NoGpio;     ///< D3 GPIO.
-                GpioLine cardDetect = {}; ///< Card-detect switch (asserted = card present).
-                GpioLine powerOn = {};    ///< Card VDD switch (asserted = card powered).
-                int8_t   ioLdo = NoLdo;   ///< On-chip LDO channel supplying the SD IO domain.
-                uint16_t ioLdoMv = 0;     ///< IO LDO voltage in mV.
+                uint8_t  slot = 0;           ///< SDMMC host slot.
+                uint8_t  busWidth = 0;       ///< Data lines (1 or 4); 0 = no SD card.
+                GpioNum  clk = NoGpio;       ///< CLK GPIO.
+                GpioNum  cmd = NoGpio;       ///< CMD GPIO.
+                GpioNum  d0 = NoGpio;        ///< D0 GPIO.
+                GpioNum  d1 = NoGpio;        ///< D1 GPIO.
+                GpioNum  d2 = NoGpio;        ///< D2 GPIO.
+                GpioNum  d3 = NoGpio;        ///< D3 GPIO.
+                GpioLine cardDetect = {};    ///< Card-detect switch (asserted = card present).
+                GpioLine powerOn = {};       ///< Card VDD switch (asserted = card powered).
+                int8_t   ioLdo = NoLdo;      ///< On-chip LDO channel supplying the SD IO domain.
+                uint16_t ioLdoMv = 0;        ///< IO LDO voltage in mV.
+                bool     ioLdoFixed = false; ///< Shared fixed-voltage rail; no UHS voltage switch.
 };
 
-/** @brief MIPI-DSI to HDMI bridge chips. */
+/** @brief MIPI-DSI display devices. */
 enum class BoardDisplayBridge : uint8_t {
         None,    ///< No display.
         Lt8912b, ///< Lontium LT8912B MIPI-DSI to HDMI.
+        Ek79007, ///< EK79007 fixed LCD panel.
+};
+
+/** @brief Fixed panel's native timing, in kHz, pixels and lines. */
+struct BoardPanelTiming {
+                uint32_t pixelKhz = 0;
+                uint16_t width = 0, hFront = 0, hSync = 0, hBack = 0;
+                uint16_t height = 0, vFront = 0, vSync = 0, vBack = 0;
 };
 
 /** @brief Display output. */
@@ -110,6 +119,10 @@ struct BoardDisplay {
                 uint16_t           phyLdoMv = 0;                      ///< DSI PHY LDO voltage in mV.
                 GpioLine           reset = {};                        ///< Bridge reset (asserted = in reset).
                 bool               hasDdc = false;                    ///< HDMI DDC (EDID) reachable on `i2c`.
+                BoardPanelTiming   panelTiming = {};                  ///< Fixed panel timing.
+                GpioLine           backlight = {};                    ///< Panel backlight enable.
+                int8_t             ioLdo = NoLdo;                     ///< Fixed panel IO supply.
+                uint16_t           ioLdoMv = 0;                       ///< Fixed panel IO voltage.
 };
 
 /** @brief USB host port (USB 2.0 HS OTG, possibly behind a hub). */

@@ -7,18 +7,61 @@
  */
 
 #include <sdkconfig.h>
+#include <utility>
+#include <driver/gpio.h>
+#include <esp_ldo_regulator.h>
 #include <bmds/board.h>
 #include <bmds/display.h>
 #include <bmds/i2cbus.h>
+#include <bmds/io.h>
 #include <bmds/log.h>
 #include <bmds/staticobject.h>
 #include <bmds/sysconf.h>
+#include <bmds/task.h>
 
 BMDS_NAMESPACE_BEGIN
 
 namespace {
 
         constinit StaticObject<Display> displays[Display::MaxDisplays];
+        constinit StaticObject<IoClaim> panelPins;
+        esp_ldo_channel_handle_t        panelSupply = nullptr;
+
+        Error setPanelLine(const GpioLine &line, bool asserted) {
+                return Error::fromEspErr(
+                        gpio_set_level(static_cast<gpio_num_t>(line.gpio), asserted != line.activeLow));
+        }
+
+        Error setupPanel(const BoardDisplay &d) {
+                if (panelPins.isCreated()) return Error::Ok;
+                if (!d.reset.isValid() || !d.backlight.isValid() || d.ioLdo == NoLdo) return Error::Invalid;
+                const IoUse uses[] = {{Io::pad(d.reset.gpio), "panel reset"},
+                                      {Io::pad(d.backlight.gpio), "panel backlight"}};
+                auto [claim, err] = Io::claim("panel", uses, 0, nullptr);
+                if (err.isError()) return err;
+                esp_ldo_channel_config_t ldo = {};
+                ldo.chan_id = d.ioLdo;
+                ldo.voltage_mv = d.ioLdoMv;
+                esp_err_t e = esp_ldo_acquire_channel(&ldo, &panelSupply);
+                if (e != ESP_OK) return Error::fromEspErr(e);
+                err = setPanelLine(d.backlight, false);
+                if (err.isOk()) err = setPanelLine(d.reset, false);
+                if (err.isOk()) {
+                        gpio_config_t config = {};
+                        config.pin_bit_mask = (1ull << d.reset.gpio) | (1ull << d.backlight.gpio);
+                        config.mode = GPIO_MODE_OUTPUT;
+                        err = Error::fromEspErr(gpio_config(&config));
+                }
+                if (err.isError()) {
+                        const esp_err_t release = esp_ldo_release_channel(panelSupply);
+                        panelSupply = nullptr;
+                        if (release != ESP_OK)
+                                bmdsWarn("Display: panel IO release failed: %s", esp_err_to_name(release));
+                        return err;
+                }
+                panelPins.create(std::move(claim));
+                return Error::Ok;
+        }
 
         // The output's policy (devplan/vnc.md §5a, R3), followed live.
         BMDS_SYSCONF(displayOutput, "display/output", Config::Type::Enum, "on",
@@ -205,7 +248,7 @@ namespace {
 
 Result<Display *> Display::display(size_t number) {
         const BoardDisplay &d = board().display;
-        if (number >= MaxDisplays || d.bridge != BoardDisplayBridge::Lt8912b)
+        if (number >= MaxDisplays || d.bridge == BoardDisplayBridge::None)
                 return makeError<Display *>(Error::NotSupported);
         StaticObject<Display> &slot = displays[number];
         if (!slot.isCreated()) {
@@ -222,7 +265,7 @@ Result<Display *> Display::display(size_t number) {
                 if (err.isError()) bmdsWarn("display%u's counters aren't shown: %s", unsigned(number), err.desc());
         }
         if (!slot->_attached) { // tried again until the bridge answers
-                const Error err = slot->_bridge.attach();
+                const Error err = d.bridge == BoardDisplayBridge::Ek79007 ? setupPanel(d) : slot->_bridge.attach();
                 if (err.isError()) return makeError<Display *>(err);
                 slot->_attached = true;
         }
@@ -285,6 +328,14 @@ Result<VideoTiming> Display::fitMode(const VideoTiming &mode) {
         return fitMode(mode, 0, 0);
 }
 
+Result<VideoTiming> Display::nativeMode() {
+        const BoardDisplay &d = board().display;
+        if (d.bridge != BoardDisplayBridge::Ek79007) return makeError<VideoTiming>(Error::NotSupported);
+        const BoardPanelTiming &p = d.panelTiming;
+        return makeResult(VideoTiming{p.pixelKhz, p.width, p.hFront, p.hSync, p.hBack, p.height, p.vFront, p.vSync,
+                                      p.vBack, false, false, false});
+}
+
 Result<VideoTiming> Display::fitMode(const VideoTiming &mode, uint8_t lanes, uint32_t minKhz) {
         // The link carries 24 bits a pixel, 1.5 Gbps a lane at most.
         const uint32_t maxKhz = (lanes != 0 ? lanes : board().display.dsiLanes) * 1'500'000u / 24u;
@@ -295,25 +346,30 @@ Result<VideoTiming> Display::fitMode(const VideoTiming &mode, uint8_t lanes, uin
 
 Error Display::start(const VideoTiming &mode, Surface::Buffering buffering, uint32_t laneMbps) {
         stop();
+        const BoardDisplay &d = board().display;
+        const bool          panel = d.bridge == BoardDisplayBridge::Ek79007;
+        if (panel && mode != nativeMode().value()) return Error::NotSupported;
         auto [timing, ferr] = fitMode(mode);
         if (ferr.isError()) return ferr;
-        const BoardDisplay &d = board().display;
-        Scanout::Config     c;
+        Scanout::Config c;
         c.timing = timing;
         c.lanes = d.dsiLanes;
         c.phyLdo = d.phyLdo;
         c.phyLdoMv = d.phyLdoMv;
         c.onRestart = onLinkRestart;
         c.onRestartArg = this;
+        c.onLinkReady = panel ? onPanelLink : nullptr;
         c.onDark = onDark;
-        c.laneMbps = laneMbps;
+        c.laneMbps = laneMbps != 0 ? laneMbps : (panel ? d.laneMbps : 0);
+        if (panel) c.frameAck = false;
         _timing = timing;
         if (_number == 0) _outputOn = outputByPolicy(_viewers.load(std::memory_order_acquire));
         Error err = _surface.start(timing.hActive, timing.vActive, buffering, Memory::Lifetime::System);
-        if (err.isOk()) err = _bridge.configure(timing, d.dsiLanes, true);
+        if (err.isOk() && !panel) err = _bridge.configure(timing, d.dsiLanes, true);
         if (err.isOk()) err = _scanout.start(c, _surface);
-        if (err.isOk()) err = _bridge.resetReceiver();
+        if (err.isOk() && !panel) err = _bridge.resetReceiver();
         if (err.isOk() && !_outputOn) err = setOutput(false, StartTimeoutMs); // as it was before
+        if (err.isOk() && panel && _outputOn) err = setPanelLine(d.backlight, true);
         if (err.isError()) stop();
         return err;
 }
@@ -349,11 +405,17 @@ void Display::wake() {
 // The scan dark or lit (the scanout's task): the HDMI transmitter follows, off while dark so the
 // monitor sleeps.
 void Display::onDark(void *arg, bool dark) {
-        (void)static_cast<Display *>(arg)->_bridge.setOutput(!dark);
+        if (board().display.bridge == BoardDisplayBridge::Ek79007) {
+                const Error err = setPanelLine(board().display.backlight, !dark);
+                if (err.isError()) bmdsWarn("Display: backlight: %s", err.desc());
+        } else {
+                (void)static_cast<Display *>(arg)->_bridge.setOutput(!dark);
+        }
         return;
 }
 
 Error Display::show(Surface &surface, const VideoTiming &mode, uint8_t lanes, uint32_t minKhz, unsigned int timeoutMs) {
+        if (board().display.bridge == BoardDisplayBridge::Ek79007 && mode != _timing) return Error::NotSupported;
         const uint8_t n = lanes != 0 ? lanes : board().display.dsiLanes;
         auto [timing, err] = fitMode(mode, n, minKhz);
         if (err.isError()) return err;
@@ -372,6 +434,7 @@ Error Display::readEdidBlock(I2cBus &bus, uint8_t n, uint8_t (&block)[Edid::Bloc
 }
 
 Result<Edid> Display::monitor() {
+        if (!board().display.hasDdc) return makeError<Edid>(Error::NotSupported);
         uint8_t     block[Edid::BlockBytes];
         const Error err = readEdidBlock(_bridge.bus(), 0, block);
         if (err.isError()) return makeError<Edid>(err);
@@ -383,9 +446,31 @@ Result<Edid> Display::monitor() {
 }
 
 void Display::stop() {
+        if (board().display.bridge == BoardDisplayBridge::Ek79007 && panelPins.isCreated()) {
+                const Error err = setPanelLine(board().display.backlight, false);
+                if (err.isError()) bmdsWarn("Display: backlight: %s", err.desc());
+        }
         _scanout.stop();
         _surface.stop();
         return;
+}
+
+Error Display::onPanelLink(void *, Scanout &scanout) {
+        const BoardDisplay &d = board().display;
+        Error               err = setPanelLine(d.backlight, false);
+        if (err.isOk()) err = setPanelLine(d.reset, true);
+        if (err.isError()) return err;
+        Task::sleep(10);
+        err = setPanelLine(d.reset, false);
+        if (err.isError()) return err;
+        Task::sleep(20);
+        err = scanout.writeDcs(0xb2, 0x10, true);
+        constexpr uint8_t values[] = {0x8b, 0x78, 0x84, 0x88, 0xa8, 0xe3, 0x88};
+        for (unsigned i = 0; i < sizeof(values) && err.isOk(); ++i)
+                err = scanout.writeDcs(static_cast<uint8_t>(0x80 + i), values[i], true);
+        if (err.isOk()) err = scanout.writeDcs(0x11, 0, false);
+        if (err.isOk()) Task::sleep(120);
+        return err;
 }
 
 Error Display::claim(const char *owner) {
@@ -399,6 +484,11 @@ Error Display::claim(const char *owner) {
 // program's full-screen mode, or surface 0's).
 void Display::onLinkRestart(void *arg) {
         auto &self = *static_cast<Display *>(arg);
+        if (board().display.bridge == BoardDisplayBridge::Ek79007) {
+                const Error err = setPanelLine(board().display.backlight, !self._scanout.isDark());
+                if (err.isError()) bmdsWarn("Display: backlight: %s", err.desc());
+                return;
+        }
         if (self._bridge.configure(self._scanout.timing(), self._scanout.lanes(), true).isOk()) {
                 (void)self._bridge.resetReceiver();
                 if (self._scanout.isDark()) (void)self._bridge.setOutput(false); // configure() turned it on

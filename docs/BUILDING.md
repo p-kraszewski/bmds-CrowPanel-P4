@@ -34,6 +34,36 @@ idf.py -p "$ESPPORT" flash monitor
 
 Exit the monitor with `Ctrl-]`.
 
+### CrowPanel V1.2 (experimental)
+
+Use a separate configuration and build directory; the default build targets Olimex:
+
+```bash
+idf.py -B build-crowpanel -D SDKCONFIG=build-crowpanel/sdkconfig \
+  -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.crowpanel.defaults' build
+```
+
+Connect the CH340 UART0 programming port at 115200 baud. Its device name depends on the host;
+the panel's USB 2.0 connector is not the UART console. The built-in screen has an experimental
+scanout path; its picture looks OK on the connected board, but touch is not implemented. An unattached
+SD slot is retried without a card-detect switch, but removal or
+replacement is not detected; do not remove a mounted card. This is not yet a complete or fully
+hardware-validated port; see
+[`devplan/crowpanel.md`](../devplan/crowpanel.md). Do not use an Olimex recovery image with it.
+On the tested board and ESP-IDF checkout, programs run in M-mode even with `programs/protect`
+enabled; userspace isolation is not currently effective.
+For a separate CrowPanel recovery build, on first configuration:
+
+```bash
+mkdir -p build-crowpanel-recovery
+cp sdkconfig.crowpanel.defaults build-crowpanel-recovery/sdkconfig
+idf.py -C recovery -B "$PWD/build-crowpanel-recovery" \
+  -D SDKCONFIG="$PWD/build-crowpanel-recovery/sdkconfig" build
+```
+
+The generated configurations persist: changing a defaults file does not automatically override
+settings already saved in an existing `sdkconfig`.
+
 ## Recovery Firmware and Update Packages
 
 The recovery firmware (`recovery/`, devplan/update.md §4) is a second IDF project over the same

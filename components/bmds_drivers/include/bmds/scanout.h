@@ -66,6 +66,8 @@ class Scanout {
                                 int8_t      phyLdo = -1;  ///< On-chip LDO for the DSI PHY, or -1.
                                 uint16_t    phyLdoMv = 0; ///< Its voltage.
                                 int         core = 1;     ///< The supervisor task's core.
+                                /** After link initialization and before video starts, including rebuilds. */
+                                Error (*onLinkReady)(void *arg, Scanout &scanout) = nullptr;
                                 void (*onRestart)(void *arg) =
                                         nullptr;              ///< After a rebuild of the link: re-lock the bridge chip.
                                 void *onRestartArg = nullptr; ///< Its argument (`onDark`'s too).
@@ -120,6 +122,13 @@ class Scanout {
                  * @blocking
                  */
                 Error start(const Config &config, Surface &surface);
+
+                /**
+                 * @brief Writes a short DCS command while the link is in command mode.
+                 * @return `Ok`, `InvalidState`, or `Timeout` if the command FIFO does not drain.
+                 * @blocking
+                 */
+                Error writeDcs(uint8_t command, uint8_t parameter, bool hasParameter);
 
                 /** @brief Stops sending and frees everything. Idempotent. */
                 void stop();

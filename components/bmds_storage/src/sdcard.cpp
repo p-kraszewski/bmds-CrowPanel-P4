@@ -12,6 +12,7 @@
 #include <driver/gpio.h>
 #include <driver/sdmmc_default_configs.h>
 #include <driver/sdmmc_host.h>
+#include <esp_ldo_regulator.h>
 #include <esp_memory_utils.h>
 #include <sd_protocol_defs.h>
 #include <sd_pwr_ctrl.h>
@@ -79,8 +80,9 @@ namespace {
 
         // The ESP-IDF card state (including its copy of the host
         // configuration), in PSRAM: only tasks touch it, under the lock.
-        sdmmc_card_t        *card = nullptr;
-        sd_pwr_ctrl_handle_t ioSupply = nullptr;
+        sdmmc_card_t            *card = nullptr;
+        sd_pwr_ctrl_handle_t     ioSupply = nullptr;
+        esp_ldo_channel_handle_t fixedIoSupply = nullptr;
 
         void setPower(bool on) {
                 const GpioLine &power = board().sdCard.powerOn;
@@ -187,8 +189,7 @@ namespace {
                 return;
         }
 
-        Error initGpio(gpio_isr_t detectIsr, SdCard &c) {
-                const BoardSdCard &sd = board().sdCard;
+        Error initGpio(const BoardSdCard &sd, gpio_isr_t detectIsr, SdCard &c) {
                 if (sd.powerOn.isValid()) {
                         // Set the level before driving the pin: the card is
                         // powered by default, and stays so without a glitch.
@@ -236,14 +237,22 @@ Error SdCard::init() {
 
         // The IO supply first: the card-detect pull-up hangs off it.
         if (sd.ioLdo != NoLdo) {
-                const sd_pwr_ctrl_ldo_config_t ldo = {.ldo_chan_id = sd.ioLdo};
-                const esp_err_t                err = sd_pwr_ctrl_new_on_chip_ldo(&ldo, &ioSupply);
+                esp_err_t err;
+                if (sd.ioLdoFixed) {
+                        esp_ldo_channel_config_t ldo = {};
+                        ldo.chan_id = sd.ioLdo;
+                        ldo.voltage_mv = sd.ioLdoMv;
+                        err = esp_ldo_acquire_channel(&ldo, &fixedIoSupply);
+                } else {
+                        const sd_pwr_ctrl_ldo_config_t ldo = {.ldo_chan_id = sd.ioLdo};
+                        err = sd_pwr_ctrl_new_on_chip_ldo(&ldo, &ioSupply);
+                }
                 if (err != ESP_OK) {
                         bmdsErr("SdCard: IO supply (LDO %d) failed: %s", sd.ioLdo, Error::fromEspErr(err).desc());
                         return Error::fromEspErr(err);
                 }
         }
-        Error err = initGpio(detectIsr, c);
+        Error err = initGpio(sd, detectIsr, c);
         if (err.isError()) {
                 bmdsErr("SdCard: GPIO setup failed: %s", err.desc());
                 return err;
@@ -284,7 +293,7 @@ Error SdCard::attach() {
         // only at its own clock: ESP-IDF settles for the default speed when a mode is refused.
         esp_err_t err = ESP_OK;
         for (const int khz : Modes) {
-                if (khz != 0 && board().sdCard.ioLdo == NoLdo) continue;
+                if (khz != 0 && ioSupply == nullptr) continue;
                 stopHost();
                 powerCycle();
                 err = startHost(khz != 0);

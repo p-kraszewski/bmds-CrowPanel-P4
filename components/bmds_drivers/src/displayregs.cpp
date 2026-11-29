@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <bmds/board.h>
 #include <bmds/command.h>
 #include <bmds/display.h>
 #include <bmds/lt8912b.h>
@@ -253,6 +254,10 @@ namespace {
         };
 
         Lt8912b *chip(CommandContext &ctx) {
+                if (board().display.bridge != BoardDisplayBridge::Lt8912b) {
+                        ctx.eprintf("display: this board has no HDMI bridge\n");
+                        return nullptr;
+                }
                 auto [d, err] = Display::display(0);
                 if (err.isError()) {
                         ctx.eprintf("display: %s\n", err.desc());

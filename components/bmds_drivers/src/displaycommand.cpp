@@ -56,6 +56,7 @@ namespace {
 
         // The mode @p text names: a name of TestModes, or WIDTHxHEIGHT@HZ.
         Result<VideoTiming> modeOf(StringView text) {
+                if (text == "panel") return Display::nativeMode();
                 for (const TestMode &m : TestModes)
                         if (text == StringView(m.name)) return makeResult(m.timing);
                 return VideoModes::parse(text);
@@ -66,8 +67,12 @@ namespace {
         }
 
         // What `display start` shows (devplan/sysconf.md §13).
+#if CONFIG_BMDS_BOARD_CROWPANEL_P4_101_V12
+        BMDS_SYSCONF(displayMode, "display/mode", Config::Type::String, "panel",
+#else
         BMDS_SYSCONF(displayMode, "display/mode", Config::Type::String, "720",
-                     "The mode 'display start' sets: 720, 1080, or WIDTHxHEIGHT@HZ", 0, 32, nullptr, checkMode)
+#endif
+                     "The mode 'display start' sets: panel, 720, 1080, or WIDTHxHEIGHT@HZ", 0, 32, nullptr, checkMode)
         BMDS_SYSCONF(displayBuffering, "display/buffering", Config::Type::Enum, "double",
                      "Surface 0's buffers: double (no tearing) or single (half the memory)", 0, 0, "single|double",
                      nullptr)
@@ -78,6 +83,8 @@ namespace {
 
         // The board's bridge, attached on first use.
         Result<Lt8912b *> attachBridge() {
+                if (board().display.bridge != BoardDisplayBridge::Lt8912b)
+                        return makeError<Lt8912b *>(Error::NotSupported);
                 auto [d, err] = Display::display(0);
                 if (err.isError()) return makeError<Lt8912b *>(err);
                 return makeResult(&d->bridge());
@@ -116,6 +123,16 @@ namespace {
                 return;
         }
         int showStatus(CommandContext &ctx) {
+                if (board().display.bridge == BoardDisplayBridge::Ek79007) {
+                        auto [d, err] = Display::display(0);
+                        if (err.isError()) {
+                                ctx.eprintf("display: %s\n", err.desc());
+                                return Shell::ExitFailure;
+                        }
+                        ctx.printf("Panel:    EK79007, %s\n", d->isRunning() ? "running" : "stopped");
+                        if (d->isRunning()) printTiming(ctx, d->timing(), "fixed panel");
+                        return Shell::ExitSuccess;
+                }
                 Lt8912b *b = bridge(ctx);
                 if (b == nullptr) return Shell::ExitFailure;
                 auto [id, err] = b->chipId();
@@ -340,7 +357,7 @@ namespace {
                 Display *d = display0(ctx);
                 if (d == nullptr || isClaimed(ctx)) return Shell::ExitFailure;
                 d->stop();
-                (void)d->bridge().setOutput(false);
+                if (board().display.bridge == BoardDisplayBridge::Lt8912b) (void)d->bridge().setOutput(false);
                 return Shell::ExitSuccess;
         }
 
@@ -361,8 +378,11 @@ namespace {
                         return Shell::ExitSuccess;
                 }
                 const Scanout::Stats s = d->scanout().stats();
+                const char *darkDescription = board().display.bridge == BoardDisplayBridge::Ek79007
+                                                      ? " (the scan sends black, the backlight is off)"
+                                                      : " (the scan sends black, the HDMI transmitter is off)";
                 ctx.printf("Output:   %s%s; %u changes\n", d->isOutputOn() ? "on" : "off",
-                           s.dark ? " (the scan sends black, the HDMI transmitter is off)" : "",
+                           s.dark ? darkDescription : "",
                            static_cast<unsigned>(s.darkSwitches));
                 return Shell::ExitSuccess;
         }
@@ -458,6 +478,10 @@ namespace {
         int runTry(CommandContext &ctx, Args args) {
                 Display *d = running(ctx);
                 if (d == nullptr) return Shell::ExitFailure;
+                if (board().display.bridge != BoardDisplayBridge::Lt8912b) {
+                        ctx.eprintf("display: alternate modes require an HDMI bridge\n");
+                        return Shell::ExitFailure;
+                }
                 if (args.size() < 3) return ctx.usage();
                 auto [parsed, merr] = VideoModes::parse(StringView(args[2]));
                 if (merr.isError()) {

@@ -26,7 +26,7 @@
 #include <bmds/thread.h>
 #include <bmds/update.h>
 #include <bmds/usbhost.h>
-#include <bmds/usbserialconsole.h>
+#include <bmds/serialconsole.h>
 #include <bmds/vfs.h>
 #include "recoveryscreen.h"
 
@@ -62,15 +62,17 @@ namespace {
                 config.name = "sh";
                 config.stackBytes = CONFIG_BMDS_SHELL_STACK_BYTES;
                 config.stackSpace = bmds::MemSpace::Psram;
-                bmds::Error    err = serialShellThread.start(config, consoleShell, &bmds::UsbSerialConsole::instance());
+                bmds::Console *serial = bmds::SerialConsole::instance();
+                if (serial == nullptr) return bmds::Error::NotReady;
+                bmds::Error    err = serialShellThread.start(config, consoleShell, serial);
                 bmds::Console *screen = bmds::RecoveryScreen::console();
                 if (err.isOk() && screen != nullptr) err = screenShellThread.start(config, consoleShell, screen);
                 return err;
         }
 
         constexpr bmds::Boot::Stage SystemStages[] = {
-                {"console", bmds::UsbSerialConsole::init},
-                {"io", bmds::Io::init},      // who holds each pin: before any driver claims
+                {"io", bmds::Io::init}, // who holds each pin: before any driver claims
+                {"console", bmds::SerialConsole::init},
                 {"i2c", bmds::I2cBus::init}, // the display's bridge
                 {"vfs", bmds::Vfs::init},
                 {"flash", bmds::FlashDisk::init}, // /flash: the update's intent and result

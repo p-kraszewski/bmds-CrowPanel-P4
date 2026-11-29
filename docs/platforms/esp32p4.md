@@ -1371,6 +1371,18 @@ still win. Checked by building in two worktrees at different paths and comparing
   reach `__clz_tab`, and `__divdf3`/`__divtf3` their jump tables, with `lui` (`R_RISCV_HI20`),
   though BMDS programs build `-mcmodel=medany`. Each is a patch the loader applies.
 
+- **LDO sharing and SD voltage switching:** with ESP-IDF commit `827cc6229fb`, the SD on-chip
+  power-control driver acquires its LDO as adjustable. The regulator driver does not allow an
+  adjustable channel to have another owner. On CrowPanel V1.2, LDO4 feeds the SD IO domain,
+  LCD reset pull-up and touch I2C pull-ups, so BMDS holds it as a non-adjustable 3.3 V channel
+  and does not offer UHS-I. Other consumers must acquire the same fixed voltage.
+- **Locked PMP entries in application startup:** on ESP-IDF commit `827cc6229fb`,
+  `bootloader_init_mem()` calls `esp_cpu_configure_region_protection()` during application
+  startup before BMDS's protection setup. On the tested P4 revision 1.3, BMDS detects IDF's
+  locked PMP layout and falls back to running programs in M-mode even with `programs/protect`
+  enabled. Updating the bootloader alone does not address this ordering; the fallback remains
+  unisolated until a compatible startup arrangement is implemented and tested.
+
 ## 8. Measuring
 
 - **Cycles:** `csrr rd, mcycle` around a section (360 MHz on this silicon). Remove the

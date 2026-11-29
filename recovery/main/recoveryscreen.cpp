@@ -34,8 +34,13 @@ BMDS_NAMESPACE_BEGIN
 
 namespace {
 
+#if CONFIG_BMDS_BOARD_CROWPANEL_P4_101_V12
+        constexpr uint16_t Width = 1024;
+        constexpr uint16_t Height = 600;
+#else
         constexpr uint16_t Width = 1280;
         constexpr uint16_t Height = 720;
+#endif
         constexpr uint16_t CellWidth = 8;
         constexpr uint16_t CellHeight = 16;
         constexpr size_t   StripStride = size_t(Width) * 3;
@@ -357,7 +362,12 @@ namespace {
 
 Error RecoveryScreen::init() {
         auto [display, derr] = Display::display(0);
-        auto [mode, merr] = VideoModes::timing(Width, Height, 60);
+        auto [mode, merr] =
+#if CONFIG_BMDS_BOARD_CROWPANEL_P4_101_V12
+                Display::nativeMode();
+#else
+                VideoModes::timing(Width, Height, 60);
+#endif
         Error err = derr.isError() ? derr : merr;
         if (err.isOk()) err = display->claim("recovery");
         if (err.isOk()) err = display->start(mode, Surface::Buffering::Single, 0); // the default lane rate

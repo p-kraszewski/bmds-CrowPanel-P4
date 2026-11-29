@@ -37,6 +37,8 @@ BMDS_NAMESPACE_BEGIN
  * wait for one (and debounce), and it calls `attach()` and `detach()`.
  * Requests while no card is attached, or once the detect switch says it was
  * pulled, fail with `NoMedia`.
+ * Without a detect switch, the service retries an unattached slot, but cannot
+ * detect removal or replacement of an attached card. Do not remove it while mounted.
  *
  * @par Thread Safety
  * Thread-safe. `init()` is called once, at boot.
@@ -87,7 +89,8 @@ class SdCard final : public BlockDevice {
                 /**
                  * @brief Returns true if the card-detect switch says a card is in.
                  *
-                 * The raw switch: it bounces while a card goes in or out.
+                 * The raw switch: it bounces while a card goes in or out. Without
+                 * a switch, returns true and presence is determined by `attach()`.
                  * @nonblocking
                  */
                 bool isInserted() const;

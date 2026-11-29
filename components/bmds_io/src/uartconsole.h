@@ -51,7 +51,8 @@ class UartConsole final : public Console {
                 /** @brief Transmit ring, bytes (PSRAM). */
                 static constexpr size_t TxBytes = 1024;
 
-                UartConsole(unsigned port, WritableByteSpan txStorage, WritableByteSpan rxStorage);
+                UartConsole(unsigned port, WritableByteSpan txStorage, WritableByteSpan rxStorage,
+                            bool terminal = false);
 
                 /**
                  * @brief Starts the UART as @p line says (its pins routed by the caller).
@@ -74,7 +75,7 @@ class UartConsole final : public Console {
                 using Console::write;
 
                 const char    *name() const override { return _name; }
-                uint32_t       capabilities() const override { return 0; }
+                uint32_t       capabilities() const override { return _terminal ? Ansi | SizeQuery : 0; }
                 Result<size_t> write(ByteSpan data, unsigned int timeoutMs) override;
                 Error          flush(unsigned int timeoutMs) override;
                 size_t         writeRoom() override; // the transmit ring's free bytes (half while \n is CR LF)
@@ -99,6 +100,7 @@ class UartConsole final : public Console {
                 friend struct UartStash;
 
                 unsigned              _port;
+                bool                  _terminal;
                 char                  _name[8] = {};
                 ByteRing              _tx;
                 ByteRing              _rx;
@@ -108,6 +110,7 @@ class UartConsole final : public Console {
                 SpinLock              _intLock;
                 void                 *_intr = nullptr;  // intr_handle_t
                 UartStash            *_stash = nullptr; // internal RAM: input while the flash is busy
+                bool                  _clocked = false;
                 std::atomic<bool>     _running{false};
                 std::atomic<uint32_t> _rxDropped{0};
                 std::atomic<uint32_t> _lineErrors{0};

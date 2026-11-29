@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdio>
 #include <bmds/blockdevices.h>
+#include <bmds/board.h>
 #include <bmds/cfg.h>
 #include <bmds/log.h>
 #include <bmds/notifications.h>
@@ -30,6 +31,7 @@ namespace {
 
         // When the random seed is written after boot.
         constexpr unsigned int SeedDelayMs = 5000;
+        constexpr unsigned int NoDetectRetryMs = 5000;
 
         struct Service {
                         Service() : firstCheck(1, 0) {}
@@ -101,11 +103,13 @@ namespace {
                 return;
         }
 
-        void cardInserted(SdCard &card) {
+        void cardInserted(SdCard &card, bool reportFailure) {
                 const Error err = card.attach();
                 if (err.isError()) {
-                        // Retried on the next insertion.
-                        bmdsWarn("Storage: SD card not usable: %s", err.desc());
+                        if (reportFailure || (err != Error::Timeout && err != Error::NoMedia))
+                                bmdsWarn("Storage: SD card not usable: %s", err.desc());
+                        else
+                                bmdsDebug("Storage: SD card not usable: %s", err.desc());
                         return;
                 }
                 const SdCard::Info info = card.info();
@@ -155,7 +159,7 @@ namespace {
                         const bool inserted = card.isInserted();
                         bmdsDebug("Storage: card detect settled: %s", inserted ? "inserted" : "empty");
                         if (inserted && !card.isAttached()) {
-                                cardInserted(card);
+                                cardInserted(card, first || board().sdCard.cardDetect.isValid());
                         } else if (!inserted && card.isAttached()) {
                                 cardRemoved(card);
                         }
@@ -174,7 +178,8 @@ namespace {
                                 seedPending = false;
                                 Cfg::refreshRandomSeed();
                         }
-                        (void)card.waitForDetectChange(WaitForever);
+                        const bool retry = !board().sdCard.cardDetect.isValid() && !card.isAttached();
+                        (void)card.waitForDetectChange(retry ? NoDetectRetryMs : WaitForever);
                         Vfs::beginSettling();
                 }
         }

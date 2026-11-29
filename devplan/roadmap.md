@@ -2,6 +2,15 @@
 
 Phases are ordered so that each one makes the next faster to build. Each phase gets its own devplan document(s) before implementation starts. Check items off as they land.
 
+## CrowPanel port
+
+Plan: [`crowpanel.md`](crowpanel.md). Board, UART and fixed-panel scanout are experimental; the port is incomplete.
+
+- [x] Experimental board definition and UART0 console, including recovery.
+- [ ] Built-in display and touch input. The fixed-panel scanout starts; visual validation and touch remain.
+- [ ] One-bit SD storage, USB and audio; evaluate the C6 network path.
+- [ ] Hardware validation and resource measurements.
+
 ## Phase 0 — Foundation
 
 Plan: [`foundation.md`](foundation.md). Complete; verified on hardware.

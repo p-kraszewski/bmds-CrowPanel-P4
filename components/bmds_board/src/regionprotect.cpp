@@ -7,8 +7,8 @@
  *
  * The ESP32-P4's PMA and PMP, set by BMDS (devplan/protection.md §4.1). ESP-IDF's own setup
  * (cpu_region_protect.c) locks 14 PMP entries with rights that would apply to U-mode as well,
- * so it is turned off (CONFIG_BOOTLOADER_REGION_PROTECTION_ENABLE=n, which gates it in the
- * bootloader and the app alike) and this runs instead, on each core:
+ * so it must be turned off in both bootloader and application before this runs on each core.
+ * Some IDF versions also set it unconditionally in the application, causing the fallback below.
  *
  * - The PMA, which binds every privilege mode, gets IDF's holes (minus two it can no longer fit)
  *   and the kernel's W^X that IDF's MEMPROT kept in the PMP: IRAM text RX and the rest of
@@ -201,11 +201,8 @@ namespace {
                 return;
         }
 
-        // Locked entries mean a bootloader from before BMDS took this over (region protection on in its
-        // build) set IDF's layout already: what it locked stays until reset. IDF's own app setup then runs
-        // as it did before, so an update without the bootloader keeps the protection it had. The
-        // bootloader runs on core 0 alone, so core 0 decides for both (bootloaderLocked, set before
-        // core 1 runs its hooks).
+        // An older bootloader or the application's IDF startup may lock entries before these hooks.
+        // Core 0 decides for both cores, then each core checks its own entries as well.
         constinit bool bootloaderLocked = false;
 
         bool lockedByBootloader() {

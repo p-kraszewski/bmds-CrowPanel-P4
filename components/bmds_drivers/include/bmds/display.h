@@ -23,7 +23,7 @@
 BMDS_NAMESPACE_BEGIN
 
 /**
- * @brief An HDMI output: the bridge chip, the scanout, and surface 0, the
+ * @brief A display output: its bridge or fixed panel, the scanout, and surface 0, the
  *        picture it shows (`devplan/display.md` §5c).
  *
  * Numbered: the board's bridge is display 0. One user at a time may claim
@@ -57,6 +57,9 @@ class Display {
                  * @return The fitted mode, or `NotSupported` (too fast for the link).
                  */
                 static Result<VideoTiming> fitMode(const VideoTiming &mode);
+
+                /** @brief Returns the board's fixed-panel timing, or `NotSupported`. */
+                static Result<VideoTiming> nativeMode();
 
                 /**
                  * @brief Shows @p mode (fitted by `fitMode()`) from surface 0, made
@@ -175,10 +178,11 @@ class Display {
                 const char *owner() const { return _owner; }
 
         private:
-                static void onLinkRestart(void *arg);
-                static void onDark(void *arg, bool dark);
-                static void readStats(void *arg, Span<int64_t> values);
-                static void adjustStats(void *arg, size_t index, Stat::Limits &limits);
+                static Error onPanelLink(void *arg, Scanout &scanout);
+                static void  onLinkRestart(void *arg);
+                static void  onDark(void *arg, bool dark);
+                static void  readStats(void *arg, Span<int64_t> values);
+                static void  adjustStats(void *arg, size_t index, Stat::Limits &limits);
 
                 Lt8912b     _bridge;
                 Scanout     _scanout;

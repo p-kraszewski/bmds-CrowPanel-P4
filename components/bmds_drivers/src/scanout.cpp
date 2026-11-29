@@ -431,6 +431,7 @@ Error Scanout::start(const Config &config, Surface &surface) {
         _running = true;
         surface.setScanning(true);
         Error err = startLink();
+        if (err.isOk() && _config.onLinkReady != nullptr) err = _config.onLinkReady(_config.onRestartArg, *this);
         if (err.isOk()) err = startDpi();
         if (err.isOk()) {
                 Task::Config tc;
@@ -442,6 +443,23 @@ Error Scanout::start(const Config &config, Surface &surface) {
         }
         if (err.isError()) stop();
         return err;
+}
+
+Error Scanout::writeDcs(uint8_t command, uint8_t parameter, bool hasParameter) {
+        if (_hw == nullptr || _hw->hal.host == nullptr) return Error::InvalidState;
+        dsi_host_dev_t *host = _hw->hal.host;
+        mipi_dsi_host_ll_set_dcs_short_wr_speed_mode(host, hasParameter ? 1 : 0, MIPI_DSI_LL_TRANS_SPEED_LP);
+        for (unsigned i = 0; mipi_dsi_host_ll_gen_is_cmd_fifo_full(host); ++i) {
+                if (i == 100) return Error::Timeout;
+                Task::sleep(1);
+        }
+        const auto type = hasParameter ? MIPI_DSI_DT_DCS_SHORT_WRITE_1 : MIPI_DSI_DT_DCS_SHORT_WRITE_0;
+        mipi_dsi_host_ll_gen_set_packet_header(host, 0, type, hasParameter ? parameter : 0, command);
+        for (unsigned i = 0; !mipi_dsi_host_ll_gen_is_cmd_fifo_empty(host); ++i) {
+                if (i == 100) return Error::Timeout;
+                Task::sleep(1);
+        }
+        return Error::Ok;
 }
 
 void Scanout::stop() {
@@ -1190,6 +1208,7 @@ Error Scanout::rebuild(bool recovery) {
         _sent.store(0, std::memory_order_relaxed);
         _primed = false;
         Error err = startLink();
+        if (err.isOk() && _config.onLinkReady != nullptr) err = _config.onLinkReady(_config.onRestartArg, *this);
         if (err.isOk()) err = startDpi();
         if (err.isOk() && _config.onRestart != nullptr) _config.onRestart(_config.onRestartArg);
         if (err.isError()) ++_failures;

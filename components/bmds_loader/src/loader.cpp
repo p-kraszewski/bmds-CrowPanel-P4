@@ -75,14 +75,11 @@ BMDS_NAMESPACE_BEGIN
 
 namespace {
 
-        // What the start-up region setup did (devplan/protection.md §4.1), once at boot: quiet
-        // when both cores have BMDS's layout; one line with an older bootloader (IDF's layout, as
-        // before: only an update that carries the bootloader changes it); a warning otherwise.
+        // What the start-up region setup did (devplan/protection.md §4.1), once at boot.
         void logRegionProtection() {
                 const RegionProtection &first = regionProtection(0);
                 if (first.idfLayout && regionProtection(1).idfLayout) {
-                        bmdsInfo("Loader: the bootloader predates BMDS's memory protection: IDF's layout, as before "
-                                 "(update apply --bootloader with a package that carries one)");
+                        bmdsInfo("Loader: memory protection was already locked at startup: using IDF's layout");
                         return;
                 }
                 for (unsigned core = 0; core < 2; ++core) {

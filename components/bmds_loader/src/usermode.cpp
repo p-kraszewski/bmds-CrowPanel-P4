@@ -106,7 +106,7 @@ namespace {
                         if (TrapEntry::state(core) != TrapEntry::State::Installed)
                                 return "the trap entry isn't installed on both cores";
                         if (!regionProtection(core).isPmpFree())
-                                return "the PMP isn't BMDS's (the bootloader predates memory protection)";
+                                return "the PMP was locked before BMDS's protection setup";
                 }
                 const auto *page = reinterpret_cast<const bmds_sys_t *>(bmds_user_page);
                 const auto *direct = reinterpret_cast<const bmds_sys_t *>(bmds_k_table);

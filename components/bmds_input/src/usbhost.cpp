@@ -182,6 +182,16 @@ namespace {
                 return;
         }
 
+        Error configureHubReset(const GpioLine &line) {
+                gpio_config_t io = {};
+                io.pin_bit_mask = 1ull << line.gpio;
+                io.mode = GPIO_MODE_OUTPUT;
+                setHubReset(line, true);
+                if (gpio_config(&io) != ESP_OK) return Error::IoError;
+                setHubReset(line, true);
+                return Error::Ok;
+        }
+
         void stringDone(tuh_xfer_t *xfer) {
                 UsbHost *host = detail::activeUsbHost();
                 if (host != nullptr)
@@ -241,12 +251,8 @@ Error UsbHost::start() {
                 pins[_number].create(std::move(claim));
         }
         if (board.hubReset.isValid()) {
-                gpio_config_t io = {};
-                io.pin_bit_mask = 1ull << board.hubReset.gpio;
-                io.mode = GPIO_MODE_OUTPUT;
-                setHubReset(board.hubReset, true);
-                if (gpio_config(&io) != ESP_OK) return Error::IoError;
-                setHubReset(board.hubReset, true);
+                const Error err = configureHubReset(board.hubReset);
+                if (err.isError()) return err;
         }
         // The UTMI PHY, from ESP-IDF; TinyUSB drives the controller.
         usb_phy_config_t phy = {};

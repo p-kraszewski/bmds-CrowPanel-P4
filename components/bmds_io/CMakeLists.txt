@@ -46,6 +46,7 @@ if(COMMAND idf_component_register)
                                     src/parlioports.cpp
                                     src/adcports.cpp
                                     src/uartconsole.cpp
+                                    src/serialconsole.cpp
                                     src/iocommand.cpp
                                INCLUDE_DIRS include
                                PRIV_INCLUDE_DIRS src

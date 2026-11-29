@@ -43,7 +43,7 @@
 #include <bmds/update.h>
 #include <bmds/usbdevice.h>
 #include <bmds/usbhost.h>
-#include <bmds/usbserialconsole.h>
+#include <bmds/serialconsole.h>
 #include <bmds/vfs.h>
 #include <bmds/voices.h>
 #include <bmds/synthservice.h>
@@ -56,7 +56,9 @@ namespace {
         // Pid 1: the serial shell, a login shell (devplan/processes.md §3.4), leading a session on
         // the serial console. It never ends.
         bmds::Error startSerialShell() {
-                bmds::Console &console = bmds::UsbSerialConsole::instance();
+                bmds::Console *selected = bmds::SerialConsole::instance();
+                if (selected == nullptr) return bmds::Error::NotReady;
+                bmds::Console &console = *selected;
                 auto [handle, err] = bmds::FileHandle::open(console, bmds::FileHandle::ReadWrite);
                 if (err.isError()) return err;
                 bmds::FdTable fds;
@@ -95,8 +97,8 @@ namespace {
         }
 
         constexpr bmds::Boot::Stage SystemStages[] = {
-                {"console", bmds::UsbSerialConsole::init},
                 {"io", bmds::Io::init}, // who holds each pin (devplan/io.md): before any driver claims
+                {"console", bmds::SerialConsole::init},
                 {"window",
                  bmds::PsramWindow::init}, // the PSRAM addresses after the heap's: large blocks, programs' pages
                 {"i2c", bmds::I2cBus::init},
